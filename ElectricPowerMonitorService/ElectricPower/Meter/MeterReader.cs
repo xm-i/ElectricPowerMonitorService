@@ -29,6 +29,7 @@ namespace ElectricPowerMonitorService.ElectricPower.Meter {
 				this._serialPort = new SerialPort(name, 115200);
 				try {
 					this._serialPort.Open();
+					this._serialPort.DiscardInBuffer();
 					this._serialPort.ReadTimeout = 3000;
 					this.Write($"SKSETRBID {id}");
 					this.ReadString();
@@ -76,7 +77,9 @@ namespace ElectricPowerMonitorService.ElectricPower.Meter {
 						}
 
 						var lineValue = line.Trim().Split(":");
-						keyValues.Add(lineValue[0], lineValue[1]);
+						if (lineValue.Length >= 2) {
+							keyValues[lineValue[0]] = lineValue[1];
+						}
 					}
 
 					if (keyValues.Any()) {
@@ -266,13 +269,29 @@ namespace ElectricPowerMonitorService.ElectricPower.Meter {
 		/// </summary>
 		/// <returns>ログ</returns>
 		private string[] GetLogs() {
-			return this._log.Select(Encoding.ASCII.GetString).Concat(new[] { this._serialPort?.ReadExisting() ?? "シリアルポート[null]" }).ToArray();
+			return this._log.Select(Encoding.ASCII.GetString).Concat(new[] { this.ReadExistingSafely() }).ToArray();
+		}
+
+		/// <summary>
+		/// 元の例外を握りつぶさないよう安全に残存データを取得する
+		/// </summary>
+		private string ReadExistingSafely() {
+			if (this._serialPort is not { IsOpen: true }) {
+				return "シリアルポート[null]";
+			}
+
+			try {
+				return this._serialPort.ReadExisting();
+			} catch (Exception e) {
+				return $"シリアルポート残存データ取得エラー[{e.Message}]";
+			}
 		}
 
 		protected virtual void Dispose(bool disposing) {
 			if (!this._disposedValue) {
 				if (disposing) {
 					this._serialPort?.Dispose();
+					this._serialPort = null;
 				}
 
 				this._disposedValue = true;
